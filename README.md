@@ -1,6 +1,8 @@
 # Chess position explainer
 
-Paste a FEN and get an evaluation, the best moves, and the reasons behind them.
+Set up a board by hand (or paste a FEN) and get an evaluation, the best moves, and the
+reasons behind them. Then play on from there: every move you make is reviewed, with what
+it does, what it cost, what was better and the best reply.
 
 - **Stockfish** supplies the evaluation and recommended moves.
 - **A small neural network**, trained from scratch and combined with an alpha-beta

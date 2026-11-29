@@ -1,0 +1,186 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+body { margin: 0; font-family: sans-serif; user-select: none; -webkit-user-select: none; }
+#wrap { max-width: 480px; margin: 0 auto; }
+#board { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); touch-action: none; }
+.sq { aspect-ratio: 1; position: relative; cursor: pointer; }
+.l { background: #f0d9b5; } .d { background: #b58863; }
+.sq svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.c { position: absolute; font-size: 10px; left: 2px; top: 1px; color: #0009; pointer-events: none; }
+.last { box-shadow: inset 0 0 0 100px #ffeb3b55; }
+.sel { box-shadow: inset 0 0 0 4px #2e7d32; }
+.dot::after { content: ""; position: absolute; inset: 36%; border-radius: 50%; background: #2e7d32aa; }
+#arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.pal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 6px; }
+.pal button, #promo button { background: #eee; color: #222; border: 2px solid transparent; border-radius: 6px;
+  padding: 0; aspect-ratio: 1; cursor: pointer; font-size: 12px; }
+.pal button.on { border-color: #2e7d32; background: #c8e6c9; }
+.pal svg, #promo svg { width: 100%; height: 100%; display: block; pointer-events: none; }
+#promo { position: absolute; inset: 0; background: #000a; display: none; align-items: center;
+  justify-content: center; gap: 8px; }
+#promo button { width: 20%; }
+#ghost { position: fixed; pointer-events: none; display: none; z-index: 9; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="pal"></div><div id="board"></div></div>
+<div id="ghost"></div>
+<script>
+let A = null, pos = {}, rev = null, tool = "move", sel = null, drag = null, counter = 0;
+const $ = i => document.getElementById(i);
+const session = Math.random().toString(36).slice(2);
+const post = (type, d) => parent.postMessage({ isStreamlitMessage: true, type, ...d }, "*");
+const send = v => post("streamlit:setComponentValue",
+  { dataType: "json", value: { id: session + "-" + (++counter), ...v } });
+const name = (f, r) => "abcdefgh"[f] + (r + 1);
+
+function fromFen(p) {
+  const o = {};
+  p.split("/").forEach((row, i) => {
+    let f = 0;
+    for (const c of row) { if (/\d/.test(c)) f += +c; else { o[name(f, 7 - i)] = c; f++; } }
+  });
+  return o;
+}
+function toFen() {
+  const rows = [];
+  for (let r = 7; r >= 0; r--) {
+    let s = "", e = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = pos[name(f, r)];
+      if (p) { if (e) s += e; e = 0; s += p; } else e++;
+    }
+    rows.push(s + (e || ""));
+  }
+  return rows.join("/");
+}
+function edited() { render(); send({ kind: "placement", rev, placement: toFen() }); }
+function targets(s) { return A.legal.filter(m => m.slice(0, 2) === s).map(m => m.slice(2, 4)); }
+function centre(s) {
+  const f = s.charCodeAt(0) - 97, r = +s[1] - 1;
+  return A.flipped ? [7.5 - f, r + .5] : [f + .5, 7.5 - r];
+}
+function arrowSvg() {
+  return '<svg id="arrows" viewBox="0 0 8 8">' + A.arrows.map(a => {
+    const [x1, y1] = centre(a.from), [x2, y2] = centre(a.to), L = Math.hypot(x2 - x1, y2 - y1);
+    const ux = (x2 - x1) / L, uy = (y2 - y1) / L, bx = x2 - ux * .35, by = y2 - uy * .35;
+    return `<g fill="${a.color}" stroke="${a.color}" opacity=".65">
+      <line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" stroke-width=".16"/>
+      <polygon stroke="none" points="${x2},${y2} ${bx - uy * .22},${by + ux * .22} ${bx + uy * .22},${by - ux * .22}"/></g>`;
+  }).join("") + "</svg>";
+}
+function button(t, text) {
+  return `<button data-t="${t}" title="${t}" class="${tool === t ? "on" : ""}">${text || A.pieces[t]}</button>`;
+}
+function render() {
+  const tg = A.mode === "play" && sel ? targets(sel) : [];
+  let h = "";
+  for (let i = 0; i < 64; i++) {
+    const f = A.flipped ? 7 - i % 8 : i % 8, r = A.flipped ? Math.floor(i / 8) : 7 - Math.floor(i / 8);
+    const s = name(f, r), c = ["sq", (f + r) % 2 ? "l" : "d"];
+    if (A.last && (A.last.slice(0, 2) === s || A.last.slice(2, 4) === s)) c.push("last");
+    if (s === sel) c.push("sel");
+    if (tg.includes(s)) c.push("dot");
+    const coord = (i >= 56 ? "abcdefgh"[f] : "") + (i % 8 === 0 ? r + 1 : "");
+    h += `<div class="${c.join(" ")}" data-s="${s}">${pos[s] ? A.pieces[pos[s]] : ""}<span class="c">${coord}</span></div>`;
+  }
+  $("board").innerHTML = h + arrowSvg() + '<div id="promo"></div>';
+  $("pal").innerHTML = A.mode !== "setup" ? "" : '<div class="pal">'
+    + [..."KQRBNP"].map(p => button(p)).join("") + button("move", "Move")
+    + [..."kqrbnp"].map(p => button(p)).join("") + button("erase", "Erase") + "</div>";
+  post("streamlit:setFrameHeight", { height: $("wrap").offsetHeight + 4 });
+}
+function at(e) {
+  const el = document.elementFromPoint(e.clientX, e.clientY), q = el && el.closest(".sq");
+  return q ? q.dataset.s : null;
+}
+function play(m) { sel = null; render(); send({ kind: "move", fen: A.fen, move: m }); }
+function tryMove(from, to) {
+  const ms = A.legal.filter(m => m.slice(0, 4) === from + to);
+  if (!ms.length) return false;
+  if (ms.length === 1) { play(ms[0]); return true; }
+  const w = A.fen.split(" ")[1] === "w";
+  $("promo").style.display = "flex";
+  $("promo").innerHTML = [..."qrbn"].map(x =>
+    `<button data-m="${from + to + x}" title="${x}">${A.pieces[w ? x.toUpperCase() : x]}</button>`).join("");
+  return true;
+}
+function endDrag() { drag = null; $("ghost").style.display = "none"; }
+
+$("pal").onclick = e => {
+  const t = e.target.closest("button");
+  if (t) { tool = t.dataset.t; sel = null; render(); }
+};
+$("board").addEventListener("pointerdown", e => {
+  if (e.target.closest("#promo")) {
+    const pb = e.target.closest("button");
+    if (pb) play(pb.dataset.m); else { sel = null; render(); }
+    return;
+  }
+  const s = at(e);
+  if (!s) return;
+  e.preventDefault();
+  if (A.mode === "setup" && tool !== "move") {
+    if (tool === "erase" || pos[s] === tool) delete pos[s]; else pos[s] = tool;
+    edited();
+    return;
+  }
+  if (sel && sel !== s) {
+    if (A.mode === "play" && tryMove(sel, s)) return;
+    if (A.mode === "setup") { pos[s] = pos[sel]; delete pos[sel]; sel = null; edited(); return; }
+  }
+  const ok = A.mode === "setup" ? pos[s] : targets(s).length;
+  sel = ok && sel !== s ? s : null;
+  render();
+  if (ok) drag = { s, x: e.clientX, y: e.clientY, on: false };
+});
+addEventListener("pointermove", e => {
+  if (!drag) return;
+  const w = $("board").offsetWidth / 8;
+  if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
+    drag.on = true;
+    $("ghost").innerHTML = A.pieces[pos[drag.s]];
+    $("ghost").firstElementChild.setAttribute("width", w);
+    $("ghost").firstElementChild.setAttribute("height", w);
+    $("ghost").style.display = "block";
+    try { $("board").setPointerCapture(e.pointerId); } catch (_) {}
+  }
+  if (drag.on) {
+    $("ghost").style.left = e.clientX - w / 2 + "px";
+    $("ghost").style.top = e.clientY - w / 2 + "px";
+  }
+});
+addEventListener("pointerup", e => {
+  if (!drag) return;
+  const d = drag;
+  endDrag();
+  if (!d.on) return;
+  const t = at(e);
+  if (t === d.s) { sel = null; render(); return; }
+  if (A.mode === "setup") {
+    if (t) pos[t] = pos[d.s];
+    delete pos[d.s];
+    sel = null;
+    edited();
+  } else if (!t || !tryMove(d.s, t)) { sel = null; render(); }
+});
+addEventListener("pointercancel", endDrag);
+addEventListener("message", e => {
+  if (e.data.type !== "streamlit:render") return;
+  const n = e.data.args, changed = !A || A.mode !== n.mode || A.fen !== n.fen;
+  A = n;
+  if (changed) { sel = null; endDrag(); }
+  // While setting up, the browser owns the board. The server's copy is used only on
+  // a new revision, so quick clicks are not overwritten by a late rerun.
+  if (changed || A.mode === "play" || rev !== A.rev) { pos = fromFen(A.placement); rev = A.rev; }
+  if (!changed && (drag || ($("promo") && $("promo").style.display === "flex"))) return;
+  render();
+});
+addEventListener("resize", () => A && !drag && render());
+post("streamlit:componentReady", { apiVersion: 1 });
+</script>
+</body>
+</html>

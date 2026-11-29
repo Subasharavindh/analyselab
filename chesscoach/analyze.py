@@ -108,8 +108,11 @@ def _close(a, b):
     return abs(clip(a) - clip(b)) < 80
 
 
-def analyze(fen, depth=4, seconds=8.0, multipv=3, sf_seconds=1.5, network=None):
+def analyze(fen, depth=4, seconds=8.0, multipv=3, sf_seconds=1.5, network=None, moves=()):
+    """Analyse `fen` after `moves` (UCI); the history lets repetitions count."""
     b = parse(fen)
+    for u in moves:
+        b.push_uci(u)
     r = Report(b.fen())
     if b.is_game_over():
         r.over = f"{b.outcome().termination.name.lower().replace('_', ' ')}, result {b.result()}"
