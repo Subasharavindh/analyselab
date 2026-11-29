@@ -1,0 +1,14 @@
+{
+  "positions": 237303,
+  "games": 3752,
+  "network": {
+    "mse_win_prob": 0.007216515019536018,
+    "mae_cp_when_|sf|<=300": 121.61978912353516,
+    "corr_win_prob": 0.9576670631408657
+  },
+  "material_baseline": {
+    "mse_win_prob": 0.011860279366374016,
+    "mae_cp_when_|sf|<=300": 132.28392028808594,
+    "corr_win_prob": 0.9311542175254361
+  }
+}
