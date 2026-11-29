@@ -25,6 +25,27 @@ def find_stockfish():
     return None
 
 
+# Playing levels for practice: Stockfish's UCI_Elo, or None for full strength.
+LEVELS = {"1400": 1400, "1700": 1700, "2000": 2000, "2300": 2300, "2600": 2600, "Full": None}
+
+
+def engine_reply(fen, moves, level, seconds=0.5):
+    """Stockfish's move (UCI) at a limited level, or None if unavailable."""
+    path = find_stockfish()
+    b = chess.Board(fen)
+    for u in moves:
+        b.push_uci(u)
+    if not path or b.is_game_over():
+        return None
+    with chess.engine.SimpleEngine.popen_uci(path) as e:
+        elo = LEVELS[level]
+        if elo is not None and "UCI_Elo" in e.options:
+            o = e.options["UCI_Elo"]
+            e.configure({"UCI_LimitStrength": True, "UCI_Elo": max(o.min, min(o.max, elo))})
+        move = e.play(b, chess.engine.Limit(time=seconds)).move
+    return move.uci() if move else None
+
+
 @dataclass
 class Candidate:
     move: chess.Move
@@ -108,7 +129,7 @@ def _close(a, b):
     return abs(clip(a) - clip(b)) < 80
 
 
-def analyze(fen, depth=4, seconds=8.0, multipv=3, sf_seconds=1.5, network=None, moves=()):
+def analyze(fen, depth=4, seconds=8.0, multipv=3, sf_seconds=1.5, network=None, moves=(), use_net=True):
     """Analyse `fen` after `moves` (UCI); the history lets repetitions count."""
     b = parse(fen)
     for u in moves:
@@ -120,11 +141,12 @@ def analyze(fen, depth=4, seconds=8.0, multipv=3, sf_seconds=1.5, network=None, 
     sign = 1 if b.turn else -1
     net = network or Network()
     r.static = sign * net.evaluate(b)
-    res = Searcher(net.evaluate).search(b, depth, seconds, multipv)
-    r.model_depth = res.depth
-    r.model = [_cand(b, x.move, sign * x.score, x.pv) for x in res.lines]
-
     stockfish = find_stockfish()
+    if use_net or not stockfish:
+        res = Searcher(net.evaluate).search(b, depth, seconds, multipv)
+        r.model_depth = res.depth
+        r.model = [_cand(b, x.move, sign * x.score, x.pv) for x in res.lines]
+
     if stockfish:
         with chess.engine.SimpleEngine.popen_uci(stockfish) as e:
             r.engine_name = e.id.get("name", "Stockfish")
@@ -150,8 +172,8 @@ def analyze(fen, depth=4, seconds=8.0, multipv=3, sf_seconds=1.5, network=None, 
     top = main[0].score
     r.headline = f"{fmt(top)} - {verdict(top)}"
     r.material, r.pro, r.con = explain_position(b, top)
-    r.contributions = piece_contributions(b, net.evaluate)
-    if r.engine:
+    r.contributions = piece_contributions(b, net.evaluate) if r.model else []
+    if r.engine and r.model:
         if not _close(r.model[0].score, top):
             r.notes.append(f"The model's eval ({fmt(r.model[0].score)}) differs materially from Stockfish ({fmt(top)}); trust Stockfish here.")
         bad = r.model[0]

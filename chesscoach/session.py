@@ -1,11 +1,22 @@
 """Board setup and game state, independent of the interface."""
+import io
+
 import chess
+import chess.pgn
 
 from .analyze import loss_text, parse
 from .explain import describe_move, fmt
 from .search import MATE
 
 EMPTY = "8/8/8/8/8/8/8/8"
+EXAMPLES = {
+    "Mate in 2 (queen sacrifice)": "2rr3k/pp3pp1/1nnqbN1p/3pN3/2pP4/2P3Q1/PPB4P/R4RK1 w - - 0 1",
+    "Italian Game": "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
+    "Isolated queen's pawn": "r1bq1rk1/pp2bppp/2n1pn2/8/2BP4/2N2N2/PP3PPP/R1BQ1RK1 w - - 0 10",
+    "Back-rank mate": "3r2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1",
+    "Lucena rook endgame": "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1",
+    "King and pawn: opposition": "8/8/8/4k3/8/4K3/4P3/8 b - - 0 1",
+}
 
 
 def possible_castling(placement):
@@ -99,3 +110,34 @@ def review(board, move, before, after):
             "better": None if is_best or verdict in ("as good as best", "checkmate") else best,
             "reply": None if after.over else (after.engine or after.model)[0],
             "verified": bool(before.engine)}
+
+
+def load_text(text):
+    """Game from a FEN or PGN. A PGN opens at its first position."""
+    text = text.strip()
+    if not text:
+        raise ValueError("Paste a FEN or PGN first.")
+    if text.split()[0].count("/") == 7:
+        return Game(text)
+    pgn = chess.pgn.read_game(io.StringIO(text))
+    if pgn is None:
+        raise ValueError("That is neither a FEN nor a PGN.")
+    if pgn.errors:
+        raise ValueError(f"The PGN has a problem: {pgn.errors[0]}")
+    moves = list(pgn.mainline_moves())
+    if not moves and "FEN" not in pgn.headers:
+        raise ValueError("That is neither a FEN nor a PGN with moves.")
+    g = Game(pgn.board().fen())
+    for m in moves:
+        if not g.play(m.uci()):
+            raise ValueError(f"The PGN has an illegal move: {m.uci()}")
+    g.first()
+    return g
+
+
+def to_pgn(game):
+    """The whole game, including undone moves."""
+    pgn = chess.pgn.Game.from_board(game.board(len(game.moves)))
+    for tag in ("Event", "Site", "Date", "Round", "White", "Black"):
+        pgn.headers.pop(tag, None)
+    return str(pgn) + "\n"

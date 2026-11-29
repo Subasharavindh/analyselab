@@ -82,3 +82,32 @@ def test_review_game_end():
     before = Report(b.fen(), engine=[cand(b, "f1f8", 99_999)])
     v = review(b, chess.Move.from_uci("f1f7"), before, Report("", over="stalemate"))
     assert "from winning to holdable" in v["verdict"] and v["better"]
+
+
+def test_load_text_and_pgn_round_trip():
+    from chesscoach.session import EXAMPLES, load_text, to_pgn
+    for fen in EXAMPLES.values():
+        assert load_text(fen).start == chess.Board(fen).fen()
+    g = load_text("1. e4 e5 2. Nf3 Nc6 *")
+    assert g.at == 0 and len(g.moves) == 4
+    again = load_text(to_pgn(g))
+    assert (again.start, again.moves) == (g.start, g.moves)
+    g = load_text(EXAMPLES["Back-rank mate"])
+    g.play("d8d1")
+    again = load_text(to_pgn(g))
+    assert (again.start, again.moves) == (g.start, g.moves)
+    for bad in ("", "nonsense", "1. e4 e5 2. Ke5", "9/8/8/8/8/8/8/8 w - - 0 1"):
+        with pytest.raises(ValueError):
+            load_text(bad)
+
+
+def test_engine_reply_and_network_off():
+    from chesscoach.analyze import analyze, engine_reply, find_stockfish
+    if not find_stockfish():
+        pytest.skip("Stockfish not installed")
+    for level in ("1400", "Full"):
+        assert chess.Move.from_uci(engine_reply(chess.STARTING_FEN, ["e2e4"], level, 0.1)) in \
+            chess.Board("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1").legal_moves
+    assert engine_reply("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1", [], "Full") is None
+    r = analyze(chess.STARTING_FEN, 2, 1, 2, 0.2, use_net=False)
+    assert r.engine and not r.model and not r.contributions

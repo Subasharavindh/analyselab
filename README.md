@@ -51,6 +51,16 @@ from 3,752 Stockfish self-play games, with whole games held out for testing.
   Stockfish's reasoning, and some quiet moves get none.
 - Labels such as "winning" use fixed score thresholds and are rough near the edges.
 
+## Credits
+
+Pieces: Merida by Armando Hernandez Marroquin, GPL-2.0-or-later, modified; see
+`board_component/pieces/NOTICE.md`. Board rules: python-chess. Engine: Stockfish.
+
+## Licence
+
+GPL-3.0-or-later; see `LICENSE`. The chess pieces are GPL-2.0-or-later; see
+`board_component/pieces/`.
+
 ## Train it yourself
 
 Put Stockfish in `engines/stockfish.exe` (the generator currently expects Windows).
