@@ -111,3 +111,17 @@ def test_engine_reply_and_network_off():
     assert engine_reply("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1", [], "Full") is None
     r = analyze(chess.STARTING_FEN, 2, 1, 2, 0.2, use_net=False)
     assert r.engine and not r.model and not r.contributions
+
+
+def test_goto_and_placements():
+    g = Game()
+    for u in ("e2e4", "e7e5", "g1f3"):
+        g.play(u)
+    for at, want in ((1, 1), (-5, 0), (99, 3)):
+        g.goto(at)
+        assert g.at == want
+    g.first()
+    p = g.placements()
+    assert len(p) == 4 and all(p[i] == g.board(i).board_fen() for i in range(4))
+    g.last()
+    assert g.at == 3

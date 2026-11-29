@@ -12,7 +12,7 @@ from chesscoach.network import Network
 from chesscoach.session import (EMPTY, EXAMPLES, Game, build_fen, load_text, possible_castling,
                                 possible_ep, review, to_pgn)
 
-st.set_page_config(page_title="Chess position explainer", page_icon=":material/chess_knight:", layout="wide",
+st.set_page_config(page_title="AnalyseLab: every move under the microscope", page_icon="assets/logo.svg", layout="wide",
                    initial_sidebar_state="auto")
 
 # name: (network depth, network seconds, Stockfish seconds)
@@ -82,16 +82,9 @@ def reveal():
     S.revealed = S.game.key()
 
 
-def take_back():
-    """Undo; against Stockfish, back to your own turn."""
-    S.game.undo()
-    if opponent is not None and S.game.at and S.game.board().turn == opponent:
-        S.game.undo()
-
-
-def take(event, kind):
-    """The event if new and of this kind (a component repeats its last value)."""
-    if event and event["id"] != S.seen and event["kind"] == kind:
+def take(event, *kinds):
+    """The event if new and of these kinds (a component repeats its last value)."""
+    if event and event["id"] != S.seen and event["kind"] in kinds:
         S.seen = event["id"]
         return event
     return None
@@ -132,14 +125,14 @@ with st.sidebar:
     auto = st.toggle("Analyse after every move", True)
 
     html(style.heading("Board"))
-    arrows_on = st.toggle("Best-move arrows", True)
+    arrows_on = st.toggle("Arrows for top 3 moves", True)
     bar_on = st.toggle("Evaluation bar", True)
     dots_on = st.toggle("Show legal moves", True)
     last_on = st.toggle("Highlight last move", True)
 
     if S.mode == "play":
         html(style.heading("Save"))
-        st.download_button("Download PGN", to_pgn(S.game), "game.pgn", "application/x-chess-pgn", width="stretch")
+        st.download_button("Download PGN", to_pgn(S.game), "analyselab-game.pgn", "application/x-chess-pgn", width="stretch")
 
 depth, secs, sf = STRENGTH[strength]
 if S.error:
@@ -200,10 +193,10 @@ def report(at):
     return S.reports[key]
 
 
-def show(c, where):
+def show(c, where, rank=None):
     a, b = st.columns([6, 1], vertical_alignment="center")
     with a:
-        html(style.move_card(c.san, fmt(c.score), c.loss_note, c.line, c.reasons))
+        html(style.move_card(c.san, fmt(c.score), c.loss_note, c.line, c.reasons, rank))
     b.button("Play", key=f"play_{where}_{S.game.at}_{c.move.uci()}", on_click=S.game.play, args=(c.move.uci(),))
 
 
@@ -227,16 +220,16 @@ def show_report(r):
     html(style.notes(r.notes))
     if r.engine:
         html(style.heading(f"Recommended moves ({r.engine_name}, depth {r.engine_depth})"))
-        for c in r.engine:
-            show(c, "sf")
+        for i, c in enumerate(r.engine):
+            show(c, "sf", i)
     if r.pro:
         html(style.heading("Why") + style.facts(r.pro))
     if r.con:
         html(style.heading("Counter-chances for the other side") + style.facts(r.con))
     if r.model:
         with st.expander(f"My network (depth {r.model_depth}, raw {fmt(r.static)})", expanded=not r.engine):
-            for c in r.model:
-                show(c, "net")
+            for i, c in enumerate(r.model):
+                show(c, "net", None if r.engine else i)
             st.markdown("**What the network values:** eval change when a piece is removed, largest deviations first")
             st.dataframe(r.contributions, hide_index=True)
     st.caption("Scores are from White's side. Listed factors are facts true of the board and are "
@@ -249,26 +242,36 @@ def play_screen():
     cached = S.reports.get(report_key())
     hidden = hide and S.revealed != g.key()
     if cached and not cached.over and not hidden:
-        for cs, colour in ((cached.engine, "#2f7d32"), (cached.model, "#2456a6")):
-            u = cs[0].move.uci() if cs else None
-            if arrows_on and u and all(u[:4] != x["from"] + x["to"] for x in arrows):
-                arrows.append({"from": u[:2], "to": u[2:4], "color": colour})
+        if arrows_on:
+            arrows = style.arrows(cached.engine or cached.model)
         if bar_on:
             top = (cached.engine or cached.model)[0].score
             bar = style.bar(top, fmt(top) if abs(top) > 90_000 else f"{abs(top) / 100:.1f}")
     with left, st.container(key="boardcol"):
-        ev = take(chess_board("play", b.board_fen(), 0, fen=b.fen(), legal=[m.uci() for m in b.legal_moves],
+        # While reviewing earlier moves, you cannot move for Stockfish.
+        legal = [] if opponent == b.turn else [m.uci() for m in b.legal_moves]
+        game_id = str(abs(hash((g.start, tuple(g.moves)))))
+        ev = take(chess_board("play", b.board_fen(), 0, fen=b.fen(), legal=legal,
                               arrows=arrows, last=g.moves[g.at - 1] if g.at and last_on else None,
-                              flipped=S.flip, bar=bar, dots=dots_on, key="play_board"), "move")
-        if ev and ev["fen"] == b.fen() and g.play(ev["move"]):
+                              flipped=S.flip, bar=bar, dots=dots_on,
+                              line=g.placements() + [game_id], at=g.at, key="play_board"), "move", "goto")
+        if ev and ev["kind"] == "goto" and ev["game"] == game_id and ev["at"] != g.at:
+            g.goto(ev["at"])
             st.rerun()
-        cols = st.columns(5)
-        cols[0].button("Start", width="stretch", on_click=g.first, disabled=g.at == 0)
-        cols[1].button("Undo", width="stretch", on_click=take_back, disabled=g.at == 0)
-        cols[2].button("Redo", width="stretch", on_click=g.redo, disabled=g.at == len(g.moves))
-        cols[3].button("Flip", width="stretch", on_click=flip)
-        cols[4].button("Edit", width="stretch", on_click=edit_position)
-        st.markdown(f"**{'White' if b.turn else 'Black'} to move.** {g.san()}")
+        if ev and ev["kind"] == "move" and ev["fen"] == b.fen() and g.play(ev["move"]):
+            st.rerun()
+        start, end = g.at == 0, g.at == len(g.moves)
+        for col, (key, icon, tip, act, off) in zip(st.columns(6, gap="small"), (
+                ("first", "first_page", "First position (Home)", g.first, start),
+                ("back", "chevron_left", "Back (left arrow)", g.undo, start),
+                ("next", "chevron_right", "Forward (right arrow)", g.redo, end),
+                ("last", "last_page", "Latest position (End)", g.last, end),
+                ("flip", "swap_vert", "Flip the board", flip, False),
+                ("edit", "edit", "Edit this position", edit_position, False))):
+            col.button(f":material/{icon}:", key=f"nav_{key}", help=tip, width="stretch", on_click=act, disabled=off)
+        html(style.turn(b.turn, g.at, len(g.moves)))
+        if g.at:
+            st.markdown(g.san())
         st.code(b.fen(), language=None)
     # A new key per position remounts the panel, so it starts scrolled to the top.
     with right, st.container(key=f"panel_{g.at}_{abs(hash(g.key()))}"):

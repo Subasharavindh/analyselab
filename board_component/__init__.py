@@ -12,12 +12,16 @@ PIECES = {s: (_DIR / f"{'w' if s.isupper() else 'b'}{s.upper()}.svg").read_text(
 
 
 def board(mode, placement, rev, fen="", legal=(), arrows=(), last=None, flipped=False,
-          bar=None, dots=True, key=None):
+          bar=None, dots=True,
+          line=(), at=0, key=None):
     """Latest event dict, or None. `bar` is {"white": 0..1, "text": str} for the eval bar.
 
     setup: {"id", "kind": "placement", "rev", "placement"}
     play:  {"id", "kind": "move", "fen", "move"}
+           {"id", "kind": "goto", "game", "at"}  (arrow keys; `game` echoes `line`'s last item)
+
+    `line` is [placement, ...] for every position of the game, then a game id.
     """
     return _board(mode=mode, placement=placement, rev=rev, fen=fen, legal=list(legal),
-                  arrows=list(arrows), last=last, flipped=flipped, bar=bar, dots=dots, pieces=PIECES,
+                  arrows=list(arrows), last=last, flipped=flipped, bar=bar, dots=dots, line=list(line), at=at, pieces=PIECES,
                   key=key, default=None)

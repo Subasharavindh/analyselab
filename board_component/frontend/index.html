@@ -42,6 +42,7 @@ body.holding, body.holding * { cursor: grabbing !important; }
 // held:  piece in hand after a click: { piece, from } (from is null for the palette).
 // press: pointer is down: { piece, from, x, y, dragging }.
 let A = null, pos = {}, rev = null, held = null, press = null, counter = 0;
+let view = null, navTimer = 0;  // view: position shown while a key jump is on its way to the server
 const $ = i => document.getElementById(i);
 const session = Math.random().toString(36).slice(2);
 const post = (type, d) => parent.postMessage({ isStreamlitMessage: true, type, ...d }, "*");
@@ -72,19 +73,30 @@ function toFen() {
 }
 function edited() { render(); send({ kind: "placement", rev, placement: toFen() }); }
 function targets(s) { return A.legal.filter(m => m.slice(0, 2) === s).map(m => m.slice(2, 4)); }
-function canLift(s) { return setup() ? !!pos[s] : targets(s).length > 0; }
+function canLift(s) { if (view !== null) return false; return setup() ? !!pos[s] : targets(s).length > 0; }
 function centre(s) {
   const f = s.charCodeAt(0) - 97, r = +s[1] - 1;
   return A.flipped ? [7.5 - f, r + .5] : [f + .5, 7.5 - r];
 }
 function arrowSvg() {
-  return '<svg id="arrows" viewBox="0 0 8 8">' + A.arrows.map(a => {
+  // Draw the best move last, so it lies on top; better moves are thicker and stronger.
+  const list = view === null ? [...A.arrows].reverse() : [];
+  const ends = {};
+  let lines = "", tags = "";
+  for (const a of list) {
     const [x1, y1] = centre(a.from), [x2, y2] = centre(a.to), L = Math.hypot(x2 - x1, y2 - y1);
     const ux = (x2 - x1) / L, uy = (y2 - y1) / L, bx = x2 - ux * .35, by = y2 - uy * .35;
-    return `<g fill="${a.color}" stroke="${a.color}" opacity=".65">
-      <line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" stroke-width=".16"/>
-      <polygon stroke="none" points="${x2},${y2} ${bx - uy * .22},${by + ux * .22} ${bx + uy * .22},${by - ux * .22}"/></g>`;
-  }).join("") + "</svg>";
+    const w = [.17, .13, .1][a.rank - 1], h = [.23, .2, .18][a.rank - 1];
+    lines += `<g class="arrow" data-rank="${a.rank}" fill="${a.color}" stroke="${a.color}" opacity="${[.8, .7, .65][a.rank - 1]}">
+      <line x1="${x1}" y1="${y1}" x2="${bx}" y2="${by}" stroke-width="${w}"/>
+      <polygon stroke="none" points="${x2},${y2} ${bx - uy * h},${by + ux * h} ${bx + uy * h},${by - ux * h}"/></g>`;
+    // Number in a corner of the target square; arrows sharing a target sit side by side.
+    const k = ends[a.to] = (ends[a.to] || 0) + 1;
+    const tx = Math.floor(x2) + .84 - (k - 1) * .3, ty = Math.floor(y2) + .16;
+    tags += `<g><circle cx="${tx}" cy="${ty}" r=".14" fill="${a.color}" stroke="#fff" stroke-width=".025"/>
+      <text x="${tx}" y="${ty + .07}" font-size=".2" font-weight="700" text-anchor="middle" fill="#fff">${a.rank}</text></g>`;
+  }
+  return '<svg id="arrows" viewBox="0 0 8 8">' + lines + tags + "</svg>";
 }
 function button(t, text) {
   const on = held && held.from === null && held.piece === t;
@@ -97,6 +109,13 @@ function fit() {
   const wide = innerWidth > 420;
   $("wrap").style.maxWidth = (wide ? Math.max(260, Math.min(640, h - (setup() ? 330 : 345))) : 640) + "px";
 }
+// Rebuild only what changed, so a server reply never replaces squares under the pointer.
+const painted = new Map();
+function paint(el, html) {
+  if (painted.get(el) === html) return;
+  painted.set(el, html);
+  el.innerHTML = html;
+}
 function render() {
   fit();
   const hand = press && press.dragging ? press : held, from = hand && hand.from;
@@ -105,16 +124,19 @@ function render() {
   for (let i = 0; i < 64; i++) {
     const f = A.flipped ? 7 - i % 8 : i % 8, r = A.flipped ? Math.floor(i / 8) : 7 - Math.floor(i / 8);
     const s = name(f, r), c = ["sq", (f + r) % 2 ? "l" : "d"];
-    if (A.last && (A.last.slice(0, 2) === s || A.last.slice(2, 4) === s)) c.push("last");
+    if (A.last && view === null && (A.last.slice(0, 2) === s || A.last.slice(2, 4) === s)) c.push("last");
     if (canLift(s)) c.push("grab");
     if (s === from) c.push("sel", "lifted");
     if (tg.includes(s)) c.push("dot", pos[s] ? "full" : "");
     h += `<div class="${c.join(" ")}" data-s="${s}">${pos[s] ? A.pieces[pos[s]] : ""}</div>`;
   }
-  $("board").innerHTML = h + arrowSvg() + '<div id="promo"></div>';
-  $("pal").innerHTML = !setup() ? "" : '<div class="pal">'
+  paint($("board"), h + arrowSvg() + '<div id="promo"></div>');
+  $("promo").style.display = "none";
+  $("promo").innerHTML = "";
+  document.querySelectorAll(".over").forEach(x => x.classList.remove("over"));
+  paint($("pal"), !setup() ? "" : '<div class="pal">'
     + [..."KQRBNP"].map(p => button(p)).join("") + button("drop", "Drop")
-    + [..."kqrbnp"].map(p => button(p)).join("") + button("erase", "Erase") + "</div>";
+    + [..."kqrbnp"].map(p => button(p)).join("") + button("erase", "Erase") + "</div>");
   $("bar").style.display = A.bar ? "block" : "none";
   if (A.bar) {
     // White's share sits on White's side of the board.
@@ -223,7 +245,43 @@ addEventListener("pointerup", e => {
 });
 addEventListener("pointercancel", () => { letGo(); if (A) render(); });
 addEventListener("contextmenu", e => { e.preventDefault(); letGo(); if (A) render(); });
-addEventListener("keydown", e => { if (e.key === "Escape") { letGo(); render(); } });
+function onKey(e) {
+  if (!A || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  if (e.key === "Escape") { if (held || press) { letGo(); render(); } return; }
+  if (setup() || !A.line.length || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  // Leave the keys alone in text boxes, sliders, menus and other controls that use them.
+  const t = e.target;
+  if (t && t.closest && t.closest('input:not([type=checkbox]), textarea, select, [contenteditable=true], ' +
+      '[role=slider], [role=radio], [role=radiogroup], [role=combobox], [role=listbox], [role=tab]')) return;
+  e.preventDefault();
+  const last = A.line.length - 2, now = view === null ? A.at : view;
+  const to = e.key === "Home" ? 0 : e.key === "End" ? last
+    : Math.max(0, Math.min(last, now + (e.key === "ArrowLeft" ? -1 : 1)));
+  if (to === now) return;
+  view = to;
+  letGo();
+  pos = fromFen(A.line[to]);
+  render();
+  // Show every step at once, but analyse only where you stop. The target is absolute,
+  // so nothing is lost if presses arrive while the server is busy.
+  clearTimeout(navTimer);
+  navTimer = setTimeout(() => {
+    if (view === A.at) { view = null; pos = fromFen(A.placement); render(); }
+    else send({ kind: "goto", game: A.line[last + 1], at: view });
+  }, 200);
+}
+addEventListener("keydown", onKey);
+// Also listen on the page, so the keys work wherever you last clicked.
+try {
+  const w = parent.window;
+  if (w.__boardKeys) w.document.removeEventListener("keydown", w.__boardKeys);
+  w.__boardKeys = onKey;
+  w.document.addEventListener("keydown", onKey);
+  addEventListener("pagehide", () => {
+    w.document.removeEventListener("keydown", onKey);
+    if (w.__boardKeys === onKey) w.__boardKeys = null;
+  });
+} catch (_) {}
 document.addEventListener("mouseleave", () => { if (!press) $("ghost").style.display = "none"; });
 
 addEventListener("message", e => {
@@ -234,11 +292,16 @@ addEventListener("message", e => {
   if (reset) letGo();
   // While setting up, the browser owns the board. The server's copy is used only on
   // a new revision, so quick clicks are not overwritten by a late rerun.
+  // Leave the preview when its target arrives or the game changes; ignore older positions.
+  const gameId = A.line.length ? A.line[A.line.length - 1] : "";
+  if (view !== null && (setup() || A.at === view || gameId !== lastGame)) { view = null; clearTimeout(navTimer); }
+  lastGame = gameId;
+  if (view !== null) return;
   if (reset || A.mode === "play") { pos = fromFen(A.placement); rev = A.rev; }
   if (!changed && (press || ($("promo") && $("promo").style.display === "flex"))) return;
   render();
 });
-let lastSize = "";
+let lastSize = "", lastGame = "";
 function resized() {
   let h = 0;
   try { h = parent.innerHeight; } catch (_) {}

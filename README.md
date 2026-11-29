@@ -1,4 +1,8 @@
-# Chess position explainer
+<img src="assets/logo.svg" width="84" alt="">
+
+# AnalyseLab
+
+*Every chess move under the microscope.*
 
 Set up a board by hand (or paste a FEN) and get an evaluation, the best moves, and the
 reasons behind them. Then play on from there: every move you make is reviewed, with what
@@ -24,6 +28,9 @@ Stockfish is not included. Download it from https://stockfishchess.org/download/
 save it as `engines/stockfish.exe` (Windows) or `engines/stockfish` (Linux/macOS), put
 it on your PATH, or set `STOCKFISH_PATH`. Without it the app still runs, but the
 suggestions come from the small network alone and are unverified.
+
+While playing through a game, the left and right arrow keys step back and forward, and
+Home and End jump to the first and latest positions.
 
 For terminal reports: `python try_positions.py "FEN"`.
 

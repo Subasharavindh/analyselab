@@ -80,6 +80,21 @@ class Game:
     def redo(self):
         self.at = min(len(self.moves), self.at + 1)
 
+    def goto(self, at):
+        self.at = max(0, min(len(self.moves), int(at)))
+
+    def last(self):
+        self.at = len(self.moves)
+
+    def placements(self):
+        """Piece placement of every position, including undone moves."""
+        b = chess.Board(self.start)
+        out = [b.board_fen()]
+        for u in self.moves:
+            b.push_uci(u)
+            out.append(b.board_fen())
+        return out
+
     def first(self):
         self.at = 0
 
